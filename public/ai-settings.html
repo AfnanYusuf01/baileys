@@ -1,0 +1,971 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI Settings Management - WhatsApp API</title>
+    <link
+      href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"
+      rel="stylesheet"
+    />
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css"
+    />
+    <style>
+      .device-card {
+        transition: all 0.2s ease;
+        cursor: pointer;
+        border-left: 4px solid transparent;
+      }
+      .device-card:hover {
+        box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+        border-left-color: #0d6efd;
+      }
+      .device-card.selected {
+        border-left-color: #198754;
+        background-color: #f8f9fa;
+      }
+      .device-card.connected {
+        border-left-color: #198754;
+      }
+      .device-card.disconnected {
+        border-left-color: #dc3545;
+      }
+      .device-card.pending {
+        border-left-color: #ffc107;
+      }
+      .status-badge {
+        font-size: 0.75rem;
+        padding: 0.25rem 0.5rem;
+      }
+      .settings-panel {
+        max-height: 80vh;
+        overflow-y: auto;
+      }
+      .settings-section {
+        background: #f8f9fa;
+        border-radius: 8px;
+        padding: 1rem;
+        margin-bottom: 1rem;
+      }
+      .provider-option {
+        border: 1px solid #dee2e6;
+        border-radius: 8px;
+        padding: 1rem;
+        margin-bottom: 0.5rem;
+        cursor: pointer;
+        transition: all 0.2s ease;
+      }
+      .provider-option:hover {
+        border-color: #0d6efd;
+        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+      }
+      .provider-option.selected {
+        border-color: #198754;
+        background-color: #d1e7dd;
+      }
+      .cost-stats {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: white;
+        border-radius: 10px;
+        padding: 1rem;
+      }
+      .temperature-slider {
+        width: 100%;
+      }
+      .loading-spinner {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container-fluid mt-4">
+      <!-- Header -->
+      <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+          <h1 class="h3 mb-1">
+            <i class="bi bi-robot text-primary"></i>
+            AI Settings Management
+          </h1>
+          <p class="text-muted mb-0">
+            Configure AI providers, models, and settings for each device
+          </p>
+        </div>
+        <div class="d-flex gap-2">
+          <button class="btn btn-outline-primary" id="refreshDevices">
+            <i class="bi bi-arrow-clockwise"></i> Refresh Devices
+          </button>
+          <a href="index.html" class="btn btn-secondary">
+            <i class="bi bi-arrow-left"></i> Back to Dashboard
+          </a>
+        </div>
+      </div>
+
+      <!-- Main Content -->
+      <div class="row">
+        <!-- Device List -->
+        <div class="col-md-4">
+          <div class="card">
+            <div
+              class="card-header d-flex justify-content-between align-items-center"
+            >
+              <h5 class="mb-0"><i class="bi bi-phone"></i> Devices</h5>
+              <span id="deviceCount" class="badge bg-primary">0</span>
+            </div>
+            <div class="card-body p-0">
+              <div id="devicesList" class="list-group list-group-flush">
+                <!-- Devices will be loaded here -->
+                <div class="text-center p-4 text-muted">
+                  <div
+                    class="loading-spinner spinner-border text-primary"
+                    role="status"
+                  >
+                    <span class="visually-hidden">Loading...</span>
+                  </div>
+                  <p class="mt-2">Loading devices...</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- AI Settings Panel -->
+        <div class="col-md-8">
+          <div class="card">
+            <div class="card-header">
+              <h5 class="mb-0"><i class="bi bi-gear"></i> AI Settings</h5>
+            </div>
+            <div class="card-body settings-panel">
+              <div id="settingsContent">
+                <div class="text-center text-muted" id="noSelectionMessage">
+                  <i class="bi bi-robot display-4"></i>
+                  <p class="mt-2">Select a device to configure AI settings</p>
+                  <small class="text-info"
+                    >Choose a device from the list to manage its AI
+                    configuration</small
+                  >
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+      // Global variables
+      let selectedDeviceId = null;
+      let availableProviders = {};
+      let currentDevice = null;
+
+      // API Configuration
+      const API_BASE = window.location.origin;
+      const API_TOKEN = "test123"; // Replace with actual token management
+
+      // Initialize page
+      document.addEventListener("DOMContentLoaded", function () {
+        setupEventListeners();
+        loadDevices();
+        loadAIProviders();
+      });
+
+      function setupEventListeners() {
+        document
+          .getElementById("refreshDevices")
+          .addEventListener("click", loadDevices);
+
+        // Event delegation for device selection
+        document
+          .getElementById("devicesList")
+          .addEventListener("click", function (e) {
+            const deviceCard = e.target.closest(".device-card");
+            if (deviceCard && deviceCard.dataset.deviceId) {
+              selectDevice(parseInt(deviceCard.dataset.deviceId));
+            }
+          });
+
+        // Event delegation for settings form
+        document
+          .getElementById("settingsContent")
+          .addEventListener("click", function (e) {
+            if (e.target.closest("#saveAISettings")) {
+              saveAISettings();
+            } else if (e.target.closest("#testAIResponse")) {
+              testAIResponse();
+            }
+          });
+
+        // Event delegation for provider selection
+        document
+          .getElementById("settingsContent")
+          .addEventListener("click", function (e) {
+            const providerOption = e.target.closest(".provider-option");
+            if (providerOption) {
+              selectProvider(providerOption.dataset.providerId);
+            }
+          });
+
+        // Event delegation for temperature slider
+        document
+          .getElementById("settingsContent")
+          .addEventListener("input", function (e) {
+            if (e.target.id === "aiTemperature") {
+              document.getElementById("temperatureValue").textContent =
+                e.target.value;
+            }
+          });
+      }
+
+      // Load available devices
+      async function loadDevices() {
+        try {
+          showLoadingInDevicesList();
+
+          const response = await fetch(`${API_BASE}/api/whatsapp/sessions`, {
+            headers: {
+              "X-API-Token": API_TOKEN,
+              Accept: "application/json",
+            },
+          });
+
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+          }
+
+          const data = await response.json();
+          renderDevicesList(data.sessions || []);
+        } catch (error) {
+          console.error("Error loading devices:", error);
+          showErrorInDevicesList("Failed to load devices: " + error.message);
+        }
+      }
+
+      // Load available AI providers
+      async function loadAIProviders() {
+        try {
+          const response = await fetch(
+            `${API_BASE}/api/whatsapp/ai/providers`,
+            {
+              headers: {
+                "X-API-Token": API_TOKEN,
+                Accept: "application/json",
+              },
+            }
+          );
+
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+          }
+
+          const data = await response.json();
+          availableProviders = {};
+          data.providers.forEach((provider) => {
+            availableProviders[provider.id] = provider;
+          });
+
+          console.log("Loaded AI providers:", Object.keys(availableProviders));
+        } catch (error) {
+          console.error("Error loading AI providers:", error);
+          availableProviders = {}; // Fallback to empty
+        }
+      }
+
+      // Render devices list
+      function renderDevicesList(devices) {
+        const container = document.getElementById("devicesList");
+        const countBadge = document.getElementById("deviceCount");
+
+        countBadge.textContent = devices.length;
+
+        if (devices.length === 0) {
+          container.innerHTML = `
+            <div class="text-center p-4 text-muted">
+              <i class="bi bi-phone display-4"></i>
+              <p class="mt-2">No devices found</p>
+              <small>Create a device first to configure AI settings</small>
+            </div>
+          `;
+          return;
+        }
+
+        const devicesHtml = devices
+          .map(
+            (device) => `
+          <div class="device-card list-group-item list-group-item-action ${getDeviceStatusClass(
+            device.status
+          )}" 
+               data-device-id="${device.id}">
+            <div class="d-flex justify-content-between align-items-start">
+              <div class="flex-grow-1">
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                  <h6 class="mb-0">${device.alias || device.sessionId}</h6>
+                  ${getStatusBadge(device.status)}
+                </div>
+                <p class="mb-1 text-muted small">User: ${device.userId}</p>
+                ${
+                  device.phoneNumber
+                    ? `<p class="mb-0 text-muted small">Phone: ${device.phoneNumber}</p>`
+                    : ""
+                }
+                <p class="mb-0 text-muted small">Last: ${formatLastConnection(
+                  device.lastConnection
+                )}</p>
+              </div>
+              <div class="text-end">
+                <small class="text-muted">${getConnectionEmoji(
+                  device.status
+                )}</small>
+              </div>
+            </div>
+          </div>
+        `
+          )
+          .join("");
+
+        container.innerHTML = devicesHtml;
+      }
+
+      // Select device and load its AI settings
+      async function selectDevice(deviceId) {
+        try {
+          // Remove previous selection
+          document.querySelectorAll(".device-card").forEach((card) => {
+            card.classList.remove("selected");
+          });
+
+          // Highlight selected device
+          const selectedCard = document.querySelector(
+            `[data-device-id="${deviceId}"]`
+          );
+          if (selectedCard) {
+            selectedCard.classList.add("selected");
+          }
+
+          selectedDeviceId = deviceId;
+          showLoadingInSettings();
+
+          // Load device AI settings
+          const response = await fetch(
+            `${API_BASE}/api/whatsapp/devices/${deviceId}/settings/ai`,
+            {
+              headers: {
+                "X-API-Token": API_TOKEN,
+                Accept: "application/json",
+              },
+            }
+          );
+
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+          }
+
+          const aiSettings = await response.json();
+
+          // Get device details
+          const deviceResponse = await fetch(
+            `${API_BASE}/api/whatsapp/devices/${deviceId}`,
+            {
+              headers: {
+                "X-API-Token": API_TOKEN,
+                Accept: "application/json",
+              },
+            }
+          );
+
+          let deviceInfo = { alias: "Unknown Device", status: "unknown" };
+          if (deviceResponse.ok) {
+            const deviceData = await deviceResponse.json();
+            deviceInfo = deviceData.device;
+          }
+
+          currentDevice = deviceInfo;
+          renderAISettings(aiSettings, deviceInfo);
+        } catch (error) {
+          console.error("Error loading device AI settings:", error);
+          showErrorInSettings("Failed to load AI settings: " + error.message);
+        }
+      }
+
+      // Render AI settings form
+      function renderAISettings(settings, device) {
+        const container = document.getElementById("settingsContent");
+
+        const providersHtml = Object.keys(availableProviders)
+          .map((providerId) => {
+            const provider = availableProviders[providerId];
+            const isSelected = settings.aiProvider === providerId;
+            const modelsHtml = provider.models
+              .map(
+                (model) => `
+            <option value="${model.id}" ${
+                  settings.aiModel === model.id ? "selected" : ""
+                }>
+              ${model.name} (Input: $${model.pricing.input}/1K, Output: $${
+                  model.pricing.output
+                }/1K)
+            </option>
+          `
+              )
+              .join("");
+
+            return `
+            <div class="provider-option ${
+              isSelected ? "selected" : ""
+            }" data-provider-id="${providerId}">
+              <div class="d-flex justify-content-between align-items-center">
+                <div>
+                  <h6 class="mb-1">${provider.name}</h6>
+                  <small class="text-muted">${
+                    provider.models.length
+                  } models available</small>
+                </div>
+                <div>
+                  ${
+                    isSelected
+                      ? '<i class="bi bi-check-circle-fill text-success"></i>'
+                      : '<i class="bi bi-circle"></i>'
+                  }
+                </div>
+              </div>
+              ${
+                isSelected
+                  ? `
+                <div class="mt-2">
+                  <label class="form-label small">Model</label>
+                  <select class="form-select form-select-sm" id="aiModel_${providerId}">
+                    ${modelsHtml}
+                  </select>
+                </div>
+              `
+                  : ""
+              }
+            </div>
+          `;
+          })
+          .join("");
+
+        const fallbackProvidersHtml = Object.keys(availableProviders)
+          .map((providerId) => {
+            const provider = availableProviders[providerId];
+            const isSelected = settings.aiFallbackProvider === providerId;
+            const modelsHtml = provider.models
+              .map(
+                (model) => `
+            <option value="${model.id}" ${
+                  settings.aiFallbackModel === model.id ? "selected" : ""
+                }>
+              ${model.name}
+            </option>
+          `
+              )
+              .join("");
+
+            return `<option value="${providerId}" ${
+              isSelected ? "selected" : ""
+            }>${provider.name}</option>`;
+          })
+          .join("");
+
+        container.innerHTML = `
+          <!-- Device Info -->
+          <div class="settings-section">
+            <h6 class="mb-3">
+              <i class="bi bi-phone"></i> Device Information
+            </h6>
+            <div class="row">
+              <div class="col-md-6">
+                <p class="mb-1"><strong>Name:</strong> ${
+                  device.alias || "Unknown"
+                }</p>
+                <p class="mb-1"><strong>Status:</strong> ${getStatusBadge(
+                  device.status
+                )}</p>
+              </div>
+              <div class="col-md-6">
+                <p class="mb-1"><strong>User ID:</strong> ${
+                  device.userId || "N/A"
+                }</p>
+                <p class="mb-1"><strong>Phone:</strong> ${
+                  device.phoneNumber || "Not set"
+                }</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- AI Configuration -->
+          <div class="settings-section">
+            <h6 class="mb-3">
+              <i class="bi bi-robot"></i> AI Configuration
+            </h6>
+            
+            <!-- AI Enable/Disable -->
+            <div class="form-check form-switch mb-3">
+              <input class="form-check-input" type="checkbox" id="aiEnabled" ${
+                settings.aiEnabled ? "checked" : ""
+              }>
+              <label class="form-check-label" for="aiEnabled">
+                <strong>AI Enabled</strong>
+              </label>
+            </div>
+
+            <div class="form-check form-switch mb-3">
+              <input class="form-check-input" type="checkbox" id="aiAutoReply" ${
+                settings.aiAutoReply ? "checked" : ""
+              }>
+              <label class="form-check-label" for="aiAutoReply">
+                <strong>Auto Reply</strong>
+              </label>
+            </div>
+
+            <!-- Bot Name -->
+            <div class="mb-3">
+              <label class="form-label">Bot Name</label>
+              <input type="text" class="form-control" id="aiBotName" value="${
+                settings.aiBotName || ""
+              }" placeholder="Enter bot name">
+            </div>
+
+            <!-- Temperature -->
+            <div class="mb-3">
+              <label class="form-label">Temperature: <span id="temperatureValue">${
+                settings.aiTemperature || 0.7
+              }</span></label>
+              <input type="range" class="form-range temperature-slider" id="aiTemperature" 
+                     min="0" max="2" step="0.1" value="${
+                       settings.aiTemperature || 0.7
+                     }">
+              <div class="d-flex justify-content-between">
+                <small class="text-muted">Conservative (0.0)</small>
+                <small class="text-muted">Creative (2.0)</small>
+              </div>
+            </div>
+
+            <!-- Max Tokens -->
+            <div class="mb-3">
+              <label class="form-label">Max Tokens</label>
+              <input type="number" class="form-control" id="aiMaxTokens" value="${
+                settings.aiMaxTokens || 500
+              }" min="1" max="4000">
+              <small class="text-muted">Maximum tokens for AI response (1-4000)</small>
+            </div>
+          </div>
+
+          <!-- AI Provider Selection -->
+          <div class="settings-section">
+            <h6 class="mb-3">
+              <i class="bi bi-cpu"></i> AI Provider
+            </h6>
+            <div id="providersContainer">
+              ${providersHtml}
+            </div>
+          </div>
+
+          <!-- Fallback Provider -->
+          <div class="settings-section">
+            <h6 class="mb-3">
+              <i class="bi bi-shield"></i> Fallback Configuration
+            </h6>
+            <div class="row">
+              <div class="col-md-6">
+                <label class="form-label">Fallback Provider</label>
+                <select class="form-select" id="aiFallbackProvider">
+                  ${fallbackProvidersHtml}
+                </select>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label">Fallback Model</label>
+                <select class="form-select" id="aiFallbackModel">
+                  ${
+                    Object.keys(availableProviders).includes(
+                      settings.aiFallbackProvider
+                    )
+                      ? availableProviders[settings.aiFallbackProvider].models
+                          .map(
+                            (model) =>
+                              `<option value="${model.id}" ${
+                                settings.aiFallbackModel === model.id
+                                  ? "selected"
+                                  : ""
+                              }>${model.name}</option>`
+                          )
+                          .join("")
+                      : '<option value="">Select provider first</option>'
+                  }
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Advanced Settings -->
+          <div class="settings-section">
+            <h6 class="mb-3">
+              <i class="bi bi-sliders"></i> Advanced Settings
+            </h6>
+            
+            <!-- Language -->
+            <div class="mb-3">
+              <label class="form-label">Language</label>
+              <select class="form-select" id="aiLanguage">
+                <option value="en" ${
+                  settings.aiLanguage === "en" ? "selected" : ""
+                }>English</option>
+                <option value="id" ${
+                  settings.aiLanguage === "id" ? "selected" : ""
+                }>Bahasa Indonesia</option>
+                <option value="es" ${
+                  settings.aiLanguage === "es" ? "selected" : ""
+                }>Spanish</option>
+                <option value="fr" ${
+                  settings.aiLanguage === "fr" ? "selected" : ""
+                }>French</option>
+              </select>
+            </div>
+
+            <!-- Conversation Memory -->
+            <div class="form-check form-switch mb-3">
+              <input class="form-check-input" type="checkbox" id="conversationMemoryEnabled" 
+                     ${settings.conversationMemoryEnabled ? "checked" : ""}>
+              <label class="form-check-label" for="conversationMemoryEnabled">
+                Conversation Memory Enabled
+              </label>
+            </div>
+
+            <div class="row">
+              <div class="col-md-6">
+                <label class="form-label">Max History Length</label>
+                <input type="number" class="form-control" id="maxHistoryLength" 
+                       value="${
+                         settings.maxHistoryLength || 10
+                       }" min="1" max="50">
+              </div>
+              <div class="col-md-6">
+                <label class="form-label">Memory Expiry (days)</label>
+                <input type="number" class="form-control" id="expiryDays" 
+                       value="${settings.expiryDays || 1}" min="1" max="30">
+              </div>
+            </div>
+          </div>
+
+          <!-- Action Buttons -->
+          <div class="d-grid gap-2 d-md-flex justify-content-md-end">
+            <button class="btn btn-outline-info me-md-2" id="testAIResponse">
+              <i class="bi bi-chat-dots"></i> Test AI Response
+            </button>
+            <button class="btn btn-success" id="saveAISettings">
+              <i class="bi bi-save"></i> Save Settings
+            </button>
+          </div>
+        `;
+
+        // Update fallback model dropdown when fallback provider changes
+        document
+          .getElementById("aiFallbackProvider")
+          .addEventListener("change", function (e) {
+            const providerId = e.target.value;
+            const modelSelect = document.getElementById("aiFallbackModel");
+
+            if (availableProviders[providerId]) {
+              const modelsHtml = availableProviders[providerId].models
+                .map(
+                  (model) =>
+                    `<option value="${model.id}">${model.name}</option>`
+                )
+                .join("");
+              modelSelect.innerHTML = modelsHtml;
+            } else {
+              modelSelect.innerHTML =
+                '<option value="">Select provider first</option>';
+            }
+          });
+      }
+
+      // Select AI provider
+      function selectProvider(providerId) {
+        // Remove previous selection
+        document.querySelectorAll(".provider-option").forEach((option) => {
+          option.classList.remove("selected");
+          option.innerHTML = option.innerHTML.replace(
+            /check-circle-fill text-success/,
+            "circle"
+          );
+        });
+
+        // Select new provider
+        const selectedOption = document.querySelector(
+          `[data-provider-id="${providerId}"]`
+        );
+        if (selectedOption) {
+          selectedOption.classList.add("selected");
+          selectedOption.innerHTML = selectedOption.innerHTML.replace(
+            /bi-circle/,
+            "bi-check-circle-fill text-success"
+          );
+
+          // Add model dropdown
+          const provider = availableProviders[providerId];
+          const modelsHtml = provider.models
+            .map(
+              (model) => `
+            <option value="${model.id}">
+              ${model.name} (Input: $${model.pricing.input}/1K, Output: $${model.pricing.output}/1K)
+            </option>
+          `
+            )
+            .join("");
+
+          // Check if model dropdown already exists
+          if (!selectedOption.querySelector("select")) {
+            selectedOption.innerHTML += `
+              <div class="mt-2">
+                <label class="form-label small">Model</label>
+                <select class="form-select form-select-sm" id="aiModel_${providerId}">
+                  ${modelsHtml}
+                </select>
+              </div>
+            `;
+          }
+        }
+      }
+
+      // Save AI settings
+      async function saveAISettings() {
+        if (!selectedDeviceId) return;
+
+        try {
+          const saveButton = document.getElementById("saveAISettings");
+          const originalText = saveButton.innerHTML;
+          saveButton.disabled = true;
+          saveButton.innerHTML =
+            '<span class="spinner-border spinner-border-sm me-2"></span>Saving...';
+
+          // Get selected provider
+          const selectedProviderElement = document.querySelector(
+            ".provider-option.selected"
+          );
+          const selectedProvider = selectedProviderElement
+            ? selectedProviderElement.dataset.providerId
+            : null;
+          const selectedModel = selectedProvider
+            ? document.getElementById(`aiModel_${selectedProvider}`)?.value
+            : null;
+
+          const settings = {
+            aiEnabled: document.getElementById("aiEnabled").checked,
+            aiAutoReply: document.getElementById("aiAutoReply").checked,
+            aiBotName: document.getElementById("aiBotName").value,
+            aiTemperature: parseFloat(
+              document.getElementById("aiTemperature").value
+            ),
+            aiMaxTokens: parseInt(document.getElementById("aiMaxTokens").value),
+            aiProvider: selectedProvider,
+            aiModel: selectedModel,
+            aiFallbackProvider:
+              document.getElementById("aiFallbackProvider").value,
+            aiFallbackModel: document.getElementById("aiFallbackModel").value,
+            aiLanguage: document.getElementById("aiLanguage").value,
+            conversationMemoryEnabled: document.getElementById(
+              "conversationMemoryEnabled"
+            ).checked,
+            maxHistoryLength: parseInt(
+              document.getElementById("maxHistoryLength").value
+            ),
+            expiryDays: parseInt(document.getElementById("expiryDays").value),
+          };
+
+          const response = await fetch(
+            `${API_BASE}/api/whatsapp/devices/${selectedDeviceId}/settings/ai`,
+            {
+              method: "PUT",
+              headers: {
+                "X-API-Token": API_TOKEN,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify(settings),
+            }
+          );
+
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+          }
+
+          const result = await response.json();
+
+          // Show success feedback
+          saveButton.innerHTML = '<i class="bi bi-check"></i> Saved!';
+          saveButton.classList.remove("btn-success");
+          saveButton.classList.add("btn-outline-success");
+
+          setTimeout(() => {
+            saveButton.innerHTML = originalText;
+            saveButton.classList.remove("btn-outline-success");
+            saveButton.classList.add("btn-success");
+            saveButton.disabled = false;
+          }, 2000);
+
+          console.log("✅ AI settings saved successfully!");
+        } catch (error) {
+          console.error("Error saving AI settings:", error);
+          alert("Error saving settings: " + error.message);
+
+          document.getElementById("saveAISettings").disabled = false;
+          document.getElementById("saveAISettings").innerHTML =
+            '<i class="bi bi-save"></i> Save Settings';
+        }
+      }
+
+      // Test AI response
+      async function testAIResponse() {
+        if (!selectedDeviceId) return;
+
+        const testMessage = prompt("Enter a test message to send to the AI:");
+        if (!testMessage) return;
+
+        try {
+          const testButton = document.getElementById("testAIResponse");
+          const originalText = testButton.innerHTML;
+          testButton.disabled = true;
+          testButton.innerHTML =
+            '<span class="spinner-border spinner-border-sm me-2"></span>Testing...';
+
+          const response = await fetch(`${API_BASE}/api/whatsapp/test-ai`, {
+            method: "POST",
+            headers: {
+              "X-API-Token": API_TOKEN,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              deviceId: selectedDeviceId,
+              message: testMessage,
+            }),
+          });
+
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+          }
+
+          const result = await response.json();
+
+          // Show AI response
+          alert(`AI Response:\n\n${result.response || "No response received"}`);
+        } catch (error) {
+          console.error("Error testing AI:", error);
+          alert("Error testing AI: " + error.message);
+        } finally {
+          const testButton = document.getElementById("testAIResponse");
+          testButton.disabled = false;
+          testButton.innerHTML =
+            '<i class="bi bi-chat-dots"></i> Test AI Response';
+        }
+      }
+
+      // Utility functions
+      function getDeviceStatusClass(status) {
+        switch (status) {
+          case "connected":
+            return "connected";
+          case "disconnected":
+          case "error":
+          case "logged_out":
+            return "disconnected";
+          case "pending":
+          case "connecting":
+            return "pending";
+          default:
+            return "";
+        }
+      }
+
+      function getStatusBadge(status) {
+        const statusConfig = {
+          connected: { class: "bg-success", text: "Connected" },
+          disconnected: { class: "bg-danger", text: "Disconnected" },
+          pending: { class: "bg-warning", text: "Pending" },
+          connecting: { class: "bg-info", text: "Connecting" },
+          error: { class: "bg-danger", text: "Error" },
+          logged_out: { class: "bg-secondary", text: "Logged Out" },
+        };
+
+        const config = statusConfig[status] || {
+          class: "bg-secondary",
+          text: status,
+        };
+        return `<span class="badge status-badge ${config.class}">${config.text}</span>`;
+      }
+
+      function getConnectionEmoji(status) {
+        switch (status) {
+          case "connected":
+            return "🟢";
+          case "disconnected":
+          case "error":
+          case "logged_out":
+            return "🔴";
+          case "pending":
+            return "🟡";
+          case "connecting":
+            return "🔄";
+          default:
+            return "⚫";
+        }
+      }
+
+      function formatLastConnection(dateString) {
+        if (!dateString) return "Never";
+        const date = new Date(dateString);
+        const now = new Date();
+        const diff = now - date;
+        const hours = Math.floor(diff / (1000 * 60 * 60));
+        const days = Math.floor(hours / 24);
+
+        if (days > 0) return `${days}d ago`;
+        if (hours > 0) return `${hours}h ago`;
+        return "Just now";
+      }
+
+      function showLoadingInDevicesList() {
+        document.getElementById("devicesList").innerHTML = `
+          <div class="text-center p-4 text-muted">
+            <div class="spinner-border text-primary" role="status">
+              <span class="visually-hidden">Loading...</span>
+            </div>
+            <p class="mt-2">Loading devices...</p>
+          </div>
+        `;
+      }
+
+      function showErrorInDevicesList(message) {
+        document.getElementById("devicesList").innerHTML = `
+          <div class="text-center p-4 text-danger">
+            <i class="bi bi-exclamation-triangle display-4"></i>
+            <p class="mt-2">${message}</p>
+            <button class="btn btn-outline-danger btn-sm" onclick="loadDevices()">
+              <i class="bi bi-arrow-clockwise"></i> Retry
+            </button>
+          </div>
+        `;
+      }
+
+      function showLoadingInSettings() {
+        document.getElementById("settingsContent").innerHTML = `
+          <div class="text-center p-4">
+            <div class="spinner-border text-primary" role="status">
+              <span class="visually-hidden">Loading...</span>
+            </div>
+            <p class="mt-2">Loading AI settings...</p>
+          </div>
+        `;
+      }
+
+      function showErrorInSettings(message) {
+        document.getElementById("settingsContent").innerHTML = `
+          <div class="text-center p-4 text-danger">
+            <i class="bi bi-exclamation-triangle display-4"></i>
+            <p class="mt-2">${message}</p>
+          </div>
+        `;
+      }
+    </script>
+  </body>
+</html>
